@@ -175,6 +175,23 @@ impl Step for Linger<'_> {
 // ---------------------------------------------------------------------------------------
 // authority / component-paths
 
+/// Why the present authority and `authority_source` disagree, or `None` when they match or
+/// either can't be read yet (no authority, or the source's checkout not cloned yet).
+pub fn authority_drift(ctx: &Context, sys: &dyn System) -> Option<String> {
+    let path = &ctx.cfg.authority;
+    let source = &ctx.cfg.authority_source;
+    let seed = sys.read_file(source)?;
+    let live = sys.read_file(path)?;
+    (live != seed).then(|| {
+        format!(
+            "authority {} differs from authority_source {}; not touched. Reconcile them: \
+             commit the live file to the source's repository, or copy the source over it",
+            path.display(),
+            source.display()
+        )
+    })
+}
+
 pub struct AuthorityFile<'a> {
     pub ctx: &'a Context,
 }
@@ -184,11 +201,23 @@ impl Step for AuthorityFile<'_> {
         "authority"
     }
 
+    /// A present authority that differs from `authority_source` is a refusal, not a note
+    /// (FR-007): one of them is stale, and only the owner knows which. Setup never edits
+    /// either.
     fn check(&self, sys: &dyn System) -> Result<Check> {
         let path = &self.ctx.cfg.authority;
-        Ok(present(sys.path_kind(path) != PathKind::Missing, || {
-            format!("{} does not exist", path.display())
-        }))
+        if sys.path_kind(path) == PathKind::Missing {
+            return Ok(Check::NeedsChange(format!(
+                "{} does not exist",
+                path.display()
+            )));
+        }
+        // Setup's gate refuses this before asking; this catches a source whose checkout
+        // was cloned earlier in the same run.
+        if let Some(drift) = authority_drift(self.ctx, sys) {
+            bail!("{drift}");
+        }
+        Ok(Check::Done)
     }
 
     fn notice(&self, _found: &Check) -> Option<String> {

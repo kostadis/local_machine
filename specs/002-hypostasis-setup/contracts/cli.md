@@ -51,6 +51,9 @@ library-only problem, and 1 for an embedder mismatch or live-palace refusal
 - Occupied checkout path: a precondition failure (FR-013, FR-014). Checked before anything
   else; every occupied path gets `error: checkout <path>: occupied (<found>); not touched`;
   exit 1 with no notice, no prompt and no piece changed.
+- Authority differs from `authority_source`: a precondition failure (FR-007), checked with
+  the occupied paths: `error: authority <path> differs from authority_source <source>; not
+  touched. Reconcile them: …`; exit 1, no notice, no prompt, neither file changed.
 - Restores: each missing one is attempted; failures listed at the end, exit 1.
 - Never starts, stops or restarts a service (FR-009); rewriting a unit file of a running
   service does not restart it (status shows `note: unit changed; run stop then start`).
@@ -103,6 +106,8 @@ see also: hypostasis status   (component pins, rendered configs, external servic
 - Missing piece → `missing: <name> (<reason>) — run 'local-machine hypostasis setup'`,
   exit 4. Root-only check without cached sudo → `unknown: firewall <service> (run
   'sudo -v' first to check)`; unknowns alone don't fail status.
+- Authority differs from `authority_source` → `drift: authority <path> differs from
+  authority_source <source>; …` in place of `ok: authority`, exit 4.
 - A needed backup folder unreachable while its restore is missing → the fix reads
   `mount <folder>, then run 'local-machine hypostasis setup'`.
 - Service not running → exit 5 (if no piece missing). Log tail shown when the unit is in

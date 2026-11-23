@@ -365,3 +365,18 @@ fn library_without_authority_makes_no_library_call() {
     assert!(library_lines(&lines).is_empty(), "{lines:#?}");
     assert!(m.calls_matching("/bin/library").is_empty());
 }
+
+#[test]
+fn a_drifted_authority_is_reported_not_changed() {
+    let m = Machine::set_up();
+    let edited = format!("{}\n# hand edit\n", m.sys.file(AUTHORITY).unwrap());
+    m.sys.set_file(AUTHORITY, &edited);
+    let (code, lines) = status(&m);
+    assert_eq!(code, Ok(4), "{lines:#?}");
+    assert!(
+        lines.iter().any(|l| l.starts_with("drift: authority ")
+            && l.contains(AUTHORITY_SOURCE)),
+        "{lines:#?}"
+    );
+    assert_eq!(m.sys.file(AUTHORITY), Some(edited));
+}
