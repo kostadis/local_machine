@@ -942,3 +942,20 @@ fn a_palace_that_existed_before_is_never_removed() {
     assert!(rmdirs(&m).is_empty());
     assert!(m.calls_matching(BUILD).is_empty());
 }
+
+#[test]
+fn a_partly_installed_component_set_is_not_ok() {
+    // uv exits 0 when any one name is found; only CampaignGenerator is installed.
+    let m = Machine::set_up();
+    m.sys.respond_fn(
+        &format!("{UV} pip show --python {VENV}/bin/python "),
+        |_, _| Output::ok("Name: campaigngenerator\nVersion: 0.1.0\n"),
+    );
+    let (_, lines) = setup(&m);
+    assert!(has_line(&lines, "adding: components"), "{lines:#?}");
+    assert_eq!(
+        m.calls_matching(&format!("{VENV}/bin/hypostasis install --config ")).len(),
+        1,
+        "{lines:#?}"
+    );
+}

@@ -298,7 +298,7 @@ impl Machine {
         );
         s.respond_fn(
             &format!("{UV} pip show --python {VENV}/bin/python "),
-            |s, _| ok_if(marked(s, &format!("{VENV}/.components")), "Name: x"),
+            |s, line| pip_show(marked(s, &format!("{VENV}/.components")), line),
         );
         s.on_prefix(
             &format!("{VENV}/bin/hypostasis install --config "),
@@ -312,7 +312,7 @@ impl Machine {
         s.on_prefix(&format!("{UV} venv {SVENV}"), |s, _| s.set_dir(SVENV, 1000));
         s.respond_fn(
             &format!("{UV} pip show --python {SVENV}/bin/python rpg-lib claudelib"),
-            |s, _| ok_if(marked(s, &format!("{SVENV}/.rpg-lib")), "Name: rpg-lib"),
+            |s, line| pip_show(marked(s, &format!("{SVENV}/.rpg-lib")), line),
         );
         s.on_prefix(
             &format!("{UV} pip install --python {SVENV}/bin/python -e {MYTOOLS}/claudelib"),
@@ -490,4 +490,22 @@ pub fn position(lines: &[String], pred: impl Fn(&str) -> bool) -> usize {
         .iter()
         .position(|l| pred(l))
         .unwrap_or_else(|| panic!("no matching line in {lines:#?}"))
+}
+
+/// `uv pip show` as uv answers it: a `Name:` block per installed package, exit 0 when any
+/// is found, a warning for the rest.
+pub fn pip_show(installed: bool, line: &str) -> Output {
+    if !installed {
+        return Output::fail(1, "warning: Package(s) not found");
+    }
+    let names: Vec<&str> = line
+        .split_whitespace()
+        .skip_while(|w| *w != "--python")
+        .skip(2)
+        .collect();
+    let body: Vec<String> = names
+        .iter()
+        .map(|n| format!("Name: {}\nVersion: 0.1.0\n", n.to_lowercase()))
+        .collect();
+    Output::ok(&body.join("---\n"))
 }

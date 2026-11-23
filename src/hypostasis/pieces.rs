@@ -44,6 +44,36 @@ pub fn uv(sys: &dyn System, home: &Path) -> String {
     }
 }
 
+/// Python distribution names compare case-insensitively, with `_` and `.` equal to `-`.
+fn dist_key(name: &str) -> String {
+    name.to_lowercase().replace(['_', '.'], "-")
+}
+
+/// Which of `names` are not installed for `python`. `uv pip show` exits 0 when any one of
+/// several names is found (the rest are only a warning), so its exit code can't answer
+/// this: read the `Name:` lines instead.
+pub fn missing_dists(sys: &dyn System, home: &Path, python: &Path, names: &[String]) -> Vec<String> {
+    let out = sys.run(
+        &Cmd::new(&uv(sys, home))
+            .args(["pip", "show", "--python", &path_str(python)])
+            .args(names),
+    );
+    let found: Vec<String> = match &out {
+        Ok(o) if o.success() => o
+            .stdout
+            .lines()
+            .filter_map(|l| l.strip_prefix("Name:"))
+            .map(|n| dist_key(n.trim()))
+            .collect(),
+        _ => Vec::new(),
+    };
+    names
+        .iter()
+        .filter(|n| !found.contains(&dist_key(n)))
+        .cloned()
+        .collect()
+}
+
 // ---------------------------------------------------------------------------------------
 // packages / uv / linger
 
@@ -404,14 +434,9 @@ impl Step for Components<'_> {
         if a.component_names.is_empty() {
             return Ok(Check::Done);
         }
-        let ok = runs(
-            sys,
-            &Cmd::new(&uv(sys, self.ctx.home()))
-                .args(["pip", "show", "--python", &path_str(&a.python())])
-                .args(&a.component_names),
-        );
-        Ok(present(ok, || {
-            format!("not all of {} installed", a.component_names.join(", "))
+        let missing = missing_dists(sys, self.ctx.home(), &a.python(), &a.component_names);
+        Ok(present(missing.is_empty(), || {
+            format!("not installed: {}", missing.join(", "))
         }))
     }
 
@@ -500,20 +525,13 @@ impl<'a> Install<'a> {
     }
 
     fn installed(&self, sys: &dyn System) -> bool {
-        let py = path_str(&services::services_python(self.ctx));
+        let python = services::services_python(self.ctx);
+        let py = path_str(&python);
         match self.kind {
             Kind::RpgLib => {
-                runs(
-                    sys,
-                    &Cmd::new(&uv(sys, self.ctx.home())).args([
-                        "pip",
-                        "show",
-                        "--python",
-                        &py,
-                        "rpg-lib",
-                        "claudelib",
-                    ]),
-                ) && sys.path_kind(&self.dist_index()) == PathKind::File
+                let names = ["rpg-lib".to_string(), "claudelib".to_string()];
+                missing_dists(sys, self.ctx.home(), &python, &names).is_empty()
+                    && sys.path_kind(&self.dist_index()) == PathKind::File
             }
             Kind::FlexSocial | Kind::FlexCombat => {
                 runs(sys, &Cmd::new(&py).args(["-c", "import flask, openpyxl"]))
