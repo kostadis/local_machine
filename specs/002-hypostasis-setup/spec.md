@@ -69,6 +69,12 @@ Boundaries with the other tools:
   its recent log output? → A: Yes, only when it failed or isn't answering: its last ~20 log
   lines and where the full log is (B).
 
+### Session 2026-11-23
+
+- Q: What should setup do when the authority file differs from `authority_source`? → A:
+  Refuse before prompting, naming both files; edit neither (A). Amends FR-007, which
+  previously left a differing file alone.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Bring a fresh machine to "ready" with one command (Priority: P1)
@@ -243,8 +249,12 @@ non-zero, and nothing on the machine changes.
   that isn't reachable yet, e.g. a share not mounted): setup fails that piece, names the
   backup, removes anything half-restored at the target, still attempts the other restores,
   and exits non-zero. A later re-run restores only what is still missing.
-- **The authority file exists but differs from the owner-kept source**: setup leaves it
-  alone. Hypostasis's file on the machine is the authority; setup only seeds it once.
+- **The authority file exists but differs from the owner-kept source**: setup refuses
+  before asking for anything, naming both files, and edits neither. One of them is stale
+  (e.g. an old example copy left on the machine, or a live edit not yet committed to the
+  source) and only the owner knows which. `status` reports it as a `drift:` line. (Amended
+  2026-11-23: leaving it alone let a stale authority point restores at the wrong campaign
+  tree.)
 - **rpg-lib's declared address changes in the authority file**: its host may be any name
   or address of this machine (`localhost`, the hostname, or the home-network address, so
   the same URL is right when viewed from other machines). After a port change, the next
@@ -294,8 +304,9 @@ non-zero, and nothing on the machine changes.
   install hypostasis into it so that hypostasis's commands can be run.
 - **FR-007**: Setup MUST make sure hypostasis's authority file is present at the location
   hypostasis reads it from. When it is missing, setup MUST copy it from the owner-kept source
-  file named in the setup configuration. When it is already present, setup MUST leave it
-  unchanged, even if it differs from the source file. When it is missing and the source file
+  file named in the setup configuration. When it is already present and differs from the
+  source file, setup MUST refuse before any notice or prompt, name both files, and leave both
+  unchanged; when the source can't be read yet, there is nothing to compare. When it is missing and the source file
   can't be read, setup MUST refuse that piece and name the source file. Setup MUST NOT
   generate or edit the authority file's contents.
 - **FR-008**: Setup MUST then have hypostasis install its components, through hypostasis's

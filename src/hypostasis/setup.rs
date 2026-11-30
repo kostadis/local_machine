@@ -16,7 +16,7 @@ use super::firewall::FirewallStep;
 use super::library::LibraryPalace;
 use super::pieces::{
     AuthorityFile, ComponentPaths, Components, Hypostasis, Install, Linger, Packages, ServicesVenv,
-    Unit, Uv, Venv,
+    Unit, Uv, Venv, authority_drift,
 };
 use super::restore::{FlexData, Palace, RpgLibrary};
 use super::services::Kind;
@@ -69,15 +69,16 @@ pub fn restore_steps<'a>(
     steps
 }
 
-/// A checkout path occupied by something else is a precondition failure (FR-013, FR-014):
-/// refuse before any notice or prompt, and before any other piece changes.
-struct NoOccupiedCheckouts<'a> {
+/// Precondition failures (FR-013, FR-014, FR-007): a checkout path occupied by something
+/// else, or an authority that differs from its source. Refuse before any notice or prompt,
+/// and before any other piece changes.
+struct Preconditions<'a> {
     ctx: &'a Context,
 }
 
-impl Gate for NoOccupiedCheckouts<'_> {
+impl Gate for Preconditions<'_> {
     fn check(&self, sys: &dyn System) -> GateResult {
-        let occupied: Vec<String> = self
+        let mut refused: Vec<String> = self
             .ctx
             .cfg
             .checkouts
@@ -90,12 +91,13 @@ impl Gate for NoOccupiedCheckouts<'_> {
                 _ => None,
             })
             .collect();
-        if occupied.is_empty() {
+        refused.extend(authority_drift(self.ctx, sys));
+        if refused.is_empty() {
             GateResult::Pass
         } else {
             GateResult::Refuse(ExitError::new(
                 ExitError::FAILED,
-                occupied.join("\nerror: "),
+                refused.join("\nerror: "),
             ))
         }
     }
@@ -105,7 +107,7 @@ pub fn run(ctx: &Context, sys: &dyn System) -> Result<u8> {
     let software = action::run(
         sys,
         Action {
-            gate: Some(Box::new(NoOccupiedCheckouts { ctx })),
+            gate: Some(Box::new(Preconditions { ctx })),
             steps: software_steps(ctx),
             after_change: None,
         },

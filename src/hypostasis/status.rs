@@ -13,7 +13,7 @@ use crate::system::action::{Check, NoPrompt, Step};
 use super::Context;
 use super::authority::Authority;
 use super::library::{self, LibraryState};
-use super::restore;
+use super::{pieces, restore};
 use super::services::{self, LocalService};
 use super::setup::{restore_steps, software_steps};
 use super::start::show_log;
@@ -41,6 +41,14 @@ struct Pieces {
 impl Pieces {
     fn report(&mut self, ctx: &Context, sys: &dyn System, step: &dyn Step) -> Result<()> {
         let name = step.name();
+        // Read-only: report drift as a line; setup is what refuses it.
+        if name == "authority"
+            && let Some(drift) = pieces::authority_drift(ctx, sys)
+        {
+            self.missing += 1;
+            self.lines.push(format!("drift: {drift}"));
+            return Ok(());
+        }
         match step.check(sys)? {
             Check::Done => self.lines.push(format!("ok: {name}")),
             Check::DoneWith(note) => self.lines.push(format!("ok: {name} ({note})")),

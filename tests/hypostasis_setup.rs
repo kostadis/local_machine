@@ -544,13 +544,40 @@ fn existing_data_is_never_replaced_by_a_newer_backup() {
 }
 
 #[test]
-fn an_authority_that_differs_from_its_source_is_left_alone() {
+fn an_authority_that_differs_from_its_source_is_refused_before_asking() {
     let m = Machine::set_up();
     let edited = format!("{}\n# hand edit\n", m.sys.file(AUTHORITY).unwrap());
     m.sys.set_file(AUTHORITY, &edited);
-    let (code, _) = setup(&m);
-    assert_eq!(code, Ok(0));
+    let source = m.sys.file(AUTHORITY_SOURCE);
+    let (code, lines) = setup(&m);
+    assert_eq!(code, Err(1), "{lines:#?}");
+    assert!(
+        lines.iter().any(|l| l.contains(AUTHORITY)
+            && l.contains(AUTHORITY_SOURCE)
+            && l.contains("differs")),
+        "{lines:#?}"
+    );
+    // Neither file is touched, nothing is asked for, nothing runs.
     assert_eq!(m.sys.file(AUTHORITY), Some(edited));
+    assert_eq!(m.sys.file(AUTHORITY_SOURCE), source);
+    assert!(!m.sys.prompted());
+    assert!(m.calls_matching(" venv ").is_empty());
+    assert!(m.calls_matching("mp restore").is_empty());
+}
+
+#[test]
+fn a_drifted_authority_is_refused_on_a_fresh_machine_too() {
+    // The live file predates setup (e.g. an old example copy); the seed differs.
+    let m = Machine::fresh();
+    m.sys.set_file(AUTHORITY, "venv: ~/.venv/old\n");
+    let (code, lines) = setup(&m);
+    assert_eq!(code, Err(1), "{lines:#?}");
+    assert!(
+        lines.iter().any(|l| l.contains("differs")),
+        "{lines:#?}"
+    );
+    assert!(!m.sys.prompted());
+    assert_eq!(m.sys.file(AUTHORITY).as_deref(), Some("venv: ~/.venv/old\n"));
 }
 
 #[test]
@@ -671,6 +698,7 @@ fn refused(m: &Machine, expect: &str) {
 fn p1_no_library_block_is_refused() {
     let m = without_palace();
     m.sys.set_file(AUTHORITY, NO_LIBRARY);
+    m.sys.set_file(AUTHORITY_SOURCE, NO_LIBRARY);
     refused(
         &m,
         &format!(
@@ -822,6 +850,7 @@ fn p5_palace_inside_a_live_palace_is_refused() {
         "~/.mempalace/library",
     );
     m.sys.set_file(AUTHORITY, &text);
+    m.sys.set_file(AUTHORITY_SOURCE, &text);
     refused(
         &m,
         &format!(
